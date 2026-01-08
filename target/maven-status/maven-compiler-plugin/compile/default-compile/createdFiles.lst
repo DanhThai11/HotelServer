@@ -73,7 +73,6 @@ com/rex/hotel/controller/RoomController.class
 com/rex/hotel/model/InvalidatedToken$InvalidatedTokenBuilder.class
 com/rex/hotel/dto/request/AuthenticationRequest.class
 com/rex/hotel/model/BillItem$BillItemBuilder.class
-com/rex/hotel/dto/request/RefeshTokenRequest$RefeshTokenRequestBuilder.class
 com/rex/hotel/model/InventoryItem$InventoryItemBuilder.class
 com/rex/hotel/dto/response/BookingResponse$UserSummary.class
 com/rex/hotel/controller/AuthController.class
@@ -121,7 +120,6 @@ com/rex/hotel/service/UserService.class
 com/rex/hotel/dto/request/IntrospectRequest$IntrospectRequestBuilder.class
 com/rex/hotel/dto/request/ServiceRequest$ServiceRequestBuilder.class
 com/rex/hotel/dto/request/BillItemRequest.class
-com/rex/hotel/dto/request/RefeshTokenRequest.class
 com/rex/hotel/dto/response/BookingResponse.class
 com/rex/hotel/mapper/ServiceMapperImpl.class
 com/rex/hotel/service/BillManagementService.class

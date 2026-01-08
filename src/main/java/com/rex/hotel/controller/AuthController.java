@@ -6,11 +6,7 @@ import com.rex.hotel.dto.response.ApiResponse;
 import com.rex.hotel.dto.response.AuthenticationResponse;
 import com.rex.hotel.dto.response.IntrospectResponse;
 import com.rex.hotel.exception.AppException;
-import com.rex.hotel.exception.ErrorCode;
-import com.rex.hotel.model.User;
-import com.rex.hotel.repository.UserRepository;
 import com.rex.hotel.service.AuthService;
-import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -51,7 +47,7 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ApiResponse<AuthenticationResponse> refreshToken(@RequestBody RefeshTokenRequest request)
+    public ApiResponse<AuthenticationResponse> refreshToken(@RequestBody RefreshTokenRequest request)
             throws ParseException, JOSEException {
         var result = authService.refreshToken(request);
         return ApiResponse.<AuthenticationResponse>builder()

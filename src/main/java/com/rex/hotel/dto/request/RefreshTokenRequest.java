@@ -10,6 +10,6 @@ import lombok.experimental.FieldDefaults;
 @RequiredArgsConstructor
 @AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
-public class RefeshTokenRequest {
-    String token;
+public class RefreshTokenRequest {
+    String refreshToken;
 } 
