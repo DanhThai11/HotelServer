@@ -37,7 +37,8 @@ public enum ErrorCode {
     INVALID_PRICE(1029,"Giá phòng không hợp lệ", HttpStatus.BAD_REQUEST),
     INVALID_SIGNATURE(1030,"Chữ ký không hợp lệ", HttpStatus.BAD_REQUEST),
     BILL_NOT_FOUND(404, "Không tìm thấy hóa đơn", HttpStatus.NOT_FOUND),
-    ;
+    INVALID_LOGIN_METHOD(1031,"Phương thức đăng nhập không chính xác" ,HttpStatus.BAD_REQUEST ),
+    OPERATION_NOT_ALLOWED(1032,"Phương thức đăng nhập không cho phép",HttpStatus.METHOD_NOT_ALLOWED);
 
     ErrorCode(int code, String message, HttpStatus status) {
         this.code = code;

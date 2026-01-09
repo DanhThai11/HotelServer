@@ -31,6 +31,14 @@ public class AuthController {
                 .build();
     }
 
+    @PostMapping("/outbound/authentication")
+    public ApiResponse<AuthenticationResponse> outboundAuthenticate(@RequestParam("code") String code){
+        var result = authService.exchangeToken(code);
+        return ApiResponse.<AuthenticationResponse>builder()
+                .result(result)
+                .build();
+    }
+
     @PostMapping("/changePass")
     public ApiResponse<Void> changePassword(@RequestBody ChangePasswordRequest request) throws AppException {
         authService.changePassword(request);

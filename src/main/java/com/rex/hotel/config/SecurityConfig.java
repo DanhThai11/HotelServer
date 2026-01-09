@@ -31,7 +31,9 @@ public class SecurityConfig {
     @Autowired
     private CustomJwtDecoder customJwtDecoder;
 
-    private final String[] PUBLIC_ENDPOINTS = {"/auth/**","/users","/uploads/rooms/**","/api/rooms/types","/api/rooms/**","/api/payment/vnpay/create", "/api/payment/vnpay/return"};
+    private final String[] PUBLIC_ENDPOINTS = {"/auth/**","/users","/uploads/rooms/**"
+            ,"/api/rooms/types","/api/rooms/**","/api/payment/vnpay/create"
+            , "/api/payment/vnpay/return","/api/auth/outbound/**"};
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {

@@ -49,6 +49,12 @@ jwt:
   secret: ${JWT_SECRET}
   expiration: ${JWT_EXPIRATION}
 
+google:
+  client-id: ${GOOGLE_CLIENT_ID}
+  redirect-uri: ${GOOGLE_REDIRECT_URI}
+  client-secret: ${GOOGLE_CLIENT_SECRET}
+
+
 vnpay:
   tmnCode: ${VNPAY_TMN_CODE}
   hashSecret: ${VNPAY_HASH_SECRET}
