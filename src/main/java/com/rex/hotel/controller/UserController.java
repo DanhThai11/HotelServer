@@ -32,6 +32,7 @@ public class UserController {
 
     }
 
+
      @GetMapping
      ApiResponse<List<UserResponse>> getAll(){
         var authentication = SecurityContextHolder.getContext().getAuthentication();

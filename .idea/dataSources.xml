@@ -15,5 +15,15 @@
       </jdbc-additional-properties>
       <working-dir>$ProjectFileDir$</working-dir>
     </data-source>
+    <data-source source="LOCAL" name="mysql" uuid="2c3b8557-f880-42f5-bf6c-f1feabaaa50b">
+      <imported>true</imported>
+      <configured-by-url>true</configured-by-url>
+      <jdbc-driver>${DB_DRIVER}</jdbc-driver>
+      <jdbc-url>jdbc:mysql://localhost:3306/RexHotel?useSSL=false&amp;serverTimezone=UTC&amp;allowPublicKeyRetrieval=true</jdbc-url>
+      <jdbc-additional-properties>
+        <property name="com.intellij.clouds.kubernetes.db.enabled" value="false" />
+      </jdbc-additional-properties>
+      <working-dir>$ProjectFileDir$</working-dir>
+    </data-source>
   </component>
 </project>

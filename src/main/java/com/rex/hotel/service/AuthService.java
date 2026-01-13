@@ -7,6 +7,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.rex.hotel.dto.request.*;
 import com.rex.hotel.dto.response.AuthenticationResponse;
+import com.rex.hotel.dto.response.ExchangeTokenResponse;
 import com.rex.hotel.dto.response.IntrospectResponse;
 import com.rex.hotel.enums.AccountStatus;
 import com.rex.hotel.exception.AppException;
@@ -17,6 +18,7 @@ import com.rex.hotel.model.User;
 import com.rex.hotel.repository.EmailVerificationTokenRepository;
 import com.rex.hotel.repository.InvalidatedTokenRepository;
 import com.rex.hotel.repository.UserRepository;
+import com.rex.hotel.repository.httpclient.OutboundIdentityClient;
 import com.rex.hotel.util.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -41,16 +43,20 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 @FieldDefaults(makeFinal = true,level = AccessLevel.PRIVATE)
+
 public class AuthService {
 
      UserRepository userRepository;
      InvalidatedTokenRepository invalidatedTokenRepository;
      EmailVerificationTokenRepository tokenRepository;
      SecurityUtils securityUtils;
+     TokenBlacklistService tokenBlacklistService;
+
 
     @NonFinal
     @Value("${jwt.secret}")
     protected String SECRET_KEY;
+
 
     public AuthenticationResponse login(AuthenticationRequest request) {
         User user = userRepository.findByUsername(request.getUsername())
@@ -65,12 +71,15 @@ public class AuthService {
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
 
-        var token = generateToken(user);
+        var accessToken = generateAccessToken(user);
+        var refreshToken = generateRefreshToken(user);
         return AuthenticationResponse.builder()
-                .token(token)
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
                 .authenticated(true)
                 .build();
     }
+
 
 
     public IntrospectResponse introspectToken(IntrospectRequest request)
@@ -101,7 +110,7 @@ public class AuthService {
         if(!(rs && expiryTime.after(new Date())))
             throw new AppException(ErrorCode.UNAUTHENTICATED);
 
-        if(invalidatedTokenRepository.existsById(signedJWT.getJWTClaimsSet().getJWTID()))
+        if(tokenBlacklistService.isBlacklisted(signedJWT.getJWTClaimsSet().getJWTID()))
             throw new AppException(ErrorCode.UNAUTHENTICATED);
 
     return signedJWT;
@@ -112,13 +121,10 @@ public class AuthService {
 
         String jwtID = token.getJWTClaimsSet().getJWTID();
         Date expiryTime = token.getJWTClaimsSet().getExpirationTime();
+        long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
 
-        InvalidatedToken invalidatedToken = InvalidatedToken.builder()
-                .id(jwtID)
-                .expiryTime(expiryTime)
-                .build();
 
-        invalidatedTokenRepository.save(invalidatedToken);
+        tokenBlacklistService.blacklist(jwtID, ttl);
 
     }
 
@@ -151,27 +157,31 @@ public class AuthService {
         userRepository.save(user);
     }
 
-    public AuthenticationResponse refreshToken(RefeshTokenRequest request) throws ParseException, JOSEException {
-        var signedJWT = verifyToken(request.getToken());
+    public AuthenticationResponse refreshToken(RefreshTokenRequest request) throws ParseException, JOSEException {
+        var signedJWT = verifyToken(request.getRefreshToken());
         var user = userRepository.findByUsername(signedJWT.getJWTClaimsSet().getSubject())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+        if(!"refresh".equals(signedJWT.getJWTClaimsSet().getStringClaim("type")))
+            throw new AppException(ErrorCode.INVALID_TOKEN);
+
 
         var jwtID = signedJWT.getJWTClaimsSet().getJWTID();
         var expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
-        InvalidatedToken invalidatedToken = InvalidatedToken.builder()
-                .id(jwtID)
-                .expiryTime(expiryTime)
-                .build();
-        invalidatedTokenRepository.save(invalidatedToken);
 
-        var token = generateToken(user);
+        long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
+        tokenBlacklistService.blacklist(jwtID, ttl);
+
+        var token = generateAccessToken(user);
+        var refreshToken = generateRefreshToken(user);
+
         return AuthenticationResponse.builder()
-                .token(token)
+                .accessToken(token)
+                .refreshToken(refreshToken)
                 .authenticated(true)
                 .build();
     }
 
-    public String generateToken(User user) {
+    public String generateAccessToken(User user) {
         JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
 
         JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
@@ -186,6 +196,28 @@ public class AuthService {
         Payload payload = new Payload(jwtClaimsSet.toJSONObject());
 
         JWSObject jwsObject = new JWSObject(header, payload);
+
+        try {
+            jwsObject.sign(new MACSigner(SECRET_KEY.getBytes(StandardCharsets.UTF_8)));
+            return jwsObject.serialize();
+        } catch (JOSEException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public String generateRefreshToken(User user) {
+        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
+
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .subject(user.getUsername())
+                .issuer("danhthai")
+                .expirationTime(new Date(Instant.now().plus(10, ChronoUnit.DAYS).toEpochMilli()))
+                .issueTime(new Date())
+                .jwtID(UUID.randomUUID().toString())
+                .claim("type", "refresh")
+                .build();
+
+        JWSObject jwsObject = new JWSObject(header, new Payload(claims.toJSONObject()));
 
         try {
             jwsObject.sign(new MACSigner(SECRET_KEY.getBytes(StandardCharsets.UTF_8)));

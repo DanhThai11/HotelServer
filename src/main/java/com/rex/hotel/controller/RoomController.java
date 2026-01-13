@@ -28,8 +28,6 @@ public class RoomController {
     private final InventoryItemService itemService;
     private final ServiceService serviceService;
 
-
-
     @GetMapping
     public ResponseEntity<ApiResponse<List<RoomResponse>>> getAllRooms() {
         return ResponseEntity.ok(ApiResponse.<List<RoomResponse>>builder()
