@@ -7,18 +7,20 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.rex.hotel.dto.request.*;
 import com.rex.hotel.dto.response.AuthenticationResponse;
-import com.rex.hotel.dto.response.ExchangeTokenResponse;
 import com.rex.hotel.dto.response.IntrospectResponse;
 import com.rex.hotel.enums.AccountStatus;
+import com.rex.hotel.enums.AuthProvider;
+import com.rex.hotel.enums.Role;
 import com.rex.hotel.exception.AppException;
 import com.rex.hotel.exception.ErrorCode;
 import com.rex.hotel.model.EmailVerificationToken;
-import com.rex.hotel.model.InvalidatedToken;
+import com.rex.hotel.model.RefreshToken;
 import com.rex.hotel.model.User;
 import com.rex.hotel.repository.EmailVerificationTokenRepository;
-import com.rex.hotel.repository.InvalidatedTokenRepository;
 import com.rex.hotel.repository.UserRepository;
 import com.rex.hotel.repository.httpclient.OutboundIdentityClient;
+import com.rex.hotel.repository.httpclient.OutboundUserClient;
+import com.rex.hotel.repository.RefreshTokenRepository;
 import com.rex.hotel.util.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -35,9 +37,7 @@ import java.text.ParseException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.Date;
-import java.util.StringJoiner;
-import java.util.UUID;
+import java.util.*;
 
 
 @Service
@@ -47,15 +47,32 @@ import java.util.UUID;
 public class AuthService {
 
      UserRepository userRepository;
-     InvalidatedTokenRepository invalidatedTokenRepository;
      EmailVerificationTokenRepository tokenRepository;
      SecurityUtils securityUtils;
      TokenBlacklistService tokenBlacklistService;
+     OutboundIdentityClient outboundIdentityClient;
+     OutboundUserClient outboundUserClient;
+     RefreshTokenRepository refreshTokenRepository;
 
 
     @NonFinal
     @Value("${jwt.secret}")
     protected String SECRET_KEY;
+
+    @NonFinal
+    @Value("${google.redirect-uri}")
+    protected String REDIRECT_URI;
+
+    @NonFinal
+    @Value("${google.client-secret}")
+    protected String CLIENT_SECRET;
+
+    @NonFinal
+    @Value("${google.client-id}")
+    protected String CLIENT_ID;
+
+    @NonFinal
+    protected final String GRANT_TYPE = "authorization_code";
 
 
     public AuthenticationResponse login(AuthenticationRequest request) {
@@ -64,7 +81,9 @@ public class AuthService {
         if (user.getAccountStatus() != AccountStatus.ACTIVE) {
             throw new AppException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
-
+        if (user.getProvider() == AuthProvider.GOOGLE) {
+            throw new AppException(ErrorCode.INVALID_LOGIN_METHOD);
+        }
 
         PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
@@ -80,6 +99,40 @@ public class AuthService {
                 .build();
     }
 
+    //oauth2 thuan, ko dung oidc
+    public AuthenticationResponse exchangeToken(String code) {
+        var response = outboundIdentityClient.exchangeToken(ExchangeTokenRequest.builder()
+                        .code(code)
+                        .grantType(GRANT_TYPE)
+                        .clientId(CLIENT_ID)
+                        .clientSecret(CLIENT_SECRET)
+                        .redirectUri(REDIRECT_URI)
+                .build());
+
+        var userInfo = outboundUserClient.getUserInfo("json", response.getAccessToken());
+
+        Set<Role> roles = new HashSet<>();
+        roles.add(Role.USER);
+
+        var user = userRepository.findByUsername(userInfo.getEmail()).orElseGet(
+                () -> userRepository.save(User.builder()
+                                .email(userInfo.getEmail())
+                                .fullName(userInfo.getGivenName() + " " + userInfo.getFamilyName())
+                                .username(userInfo.getEmail())
+                                .roles(roles)
+                                .accountStatus(AccountStatus.ACTIVE)
+                                .password("{oauth2}")
+                        .build())
+        );
+
+        var accessToken = generateAccessToken(user);
+        var refreshToken = generateRefreshToken(user);
+
+        return AuthenticationResponse.builder()
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .build();
+    }
 
 
     public IntrospectResponse introspectToken(IntrospectRequest request)
@@ -121,6 +174,11 @@ public class AuthService {
 
         String jwtID = token.getJWTClaimsSet().getJWTID();
         Date expiryTime = token.getJWTClaimsSet().getExpirationTime();
+
+        var refreshToken = refreshTokenRepository.findByJti(jwtID).orElseThrow(() -> new AppException(ErrorCode.INVALID_TOKEN));
+        refreshToken.setIsRevoked(true);
+        refreshTokenRepository.save(refreshToken);
+
         long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
 
 
@@ -146,9 +204,12 @@ public class AuthService {
     public void changePassword(ChangePasswordRequest request) {
         String username = securityUtils.getCurrentUsername();
         PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
+
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
-
+        if (user.getProvider() == AuthProvider.GOOGLE) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED);
+        }
         if(!passwordEncoder.matches(request.getOldPassword(), user.getPassword())){
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
@@ -158,17 +219,25 @@ public class AuthService {
     }
 
     public AuthenticationResponse refreshToken(RefreshTokenRequest request) throws ParseException, JOSEException {
+        //validate Token
         var signedJWT = verifyToken(request.getRefreshToken());
+
+        var jwtID = signedJWT.getJWTClaimsSet().getJWTID();
+        long ttl = (signedJWT.getJWTClaimsSet().getExpirationTime().getTime() - System.currentTimeMillis()) / 1000;
+
         var user = userRepository.findByUsername(signedJWT.getJWTClaimsSet().getSubject())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+
         if(!"refresh".equals(signedJWT.getJWTClaimsSet().getStringClaim("type")))
             throw new AppException(ErrorCode.INVALID_TOKEN);
 
+        //Retrieve RefreshToken by Jti
+        RefreshToken oldToken = refreshTokenRepository.findByJti(jwtID)
+                .orElseThrow(() ->new AppException(ErrorCode.INVALID_TOKEN));
+        oldToken.setIsRevoked(true);
+        refreshTokenRepository.save(oldToken);
 
-        var jwtID = signedJWT.getJWTClaimsSet().getJWTID();
-        var expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
-
-        long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
+        //Add RefreshToken is revoked to Redis
         tokenBlacklistService.blacklist(jwtID, ttl);
 
         var token = generateAccessToken(user);
@@ -206,14 +275,15 @@ public class AuthService {
     }
 
     public String generateRefreshToken(User user) {
-        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
+        String jti = UUID.randomUUID().toString();
 
+        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject(user.getUsername())
                 .issuer("danhthai")
                 .expirationTime(new Date(Instant.now().plus(10, ChronoUnit.DAYS).toEpochMilli()))
                 .issueTime(new Date())
-                .jwtID(UUID.randomUUID().toString())
+                .jwtID(jti)
                 .claim("type", "refresh")
                 .build();
 
@@ -221,16 +291,23 @@ public class AuthService {
 
         try {
             jwsObject.sign(new MACSigner(SECRET_KEY.getBytes(StandardCharsets.UTF_8)));
+            RefreshToken token = RefreshToken.builder()
+                    .jti(jti)
+                    .expiredAt(claims.getExpirationTime().toInstant())
+                    .isRevoked(false)
+                    .user(user)
+                    .build();
+            refreshTokenRepository.save(token);
             return jwsObject.serialize();
         } catch (JOSEException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private String buildScope(User user){
+    private String buildScope(User user) {
         StringJoiner stringJoiner = new StringJoiner(" ");
-        if(!CollectionUtils.isEmpty(user.getRoles())){
-            user.getRoles().forEach(stringJoiner::add);
+        if (!CollectionUtils.isEmpty(user.getRoles())) {
+            user.getRoles().forEach(role -> stringJoiner.add(role.name()));
         }
         return stringJoiner.toString();
     }

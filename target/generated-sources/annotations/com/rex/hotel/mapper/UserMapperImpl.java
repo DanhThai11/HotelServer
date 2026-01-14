@@ -3,6 +3,7 @@ package com.rex.hotel.mapper;
 import com.rex.hotel.dto.request.RegisterRequest;
 import com.rex.hotel.dto.request.UserUpdateRequest;
 import com.rex.hotel.dto.response.UserResponse;
+import com.rex.hotel.enums.Role;
 import com.rex.hotel.model.User;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-01-07T19:28:53+0700",
+    date = "2026-01-14T21:19:46+0700",
     comments = "version: 1.5.2.Final, compiler: javac, environment: Java 21.0.2 (Eclipse Adoptium)"
 )
 @Component
@@ -47,10 +48,7 @@ public class UserMapperImpl implements UserMapper {
         userResponse.fullName( user.getFullName() );
         userResponse.email( user.getEmail() );
         userResponse.phoneNumber( user.getPhoneNumber() );
-        Set<String> set = user.getRoles();
-        if ( set != null ) {
-            userResponse.roles( new LinkedHashSet<String>( set ) );
-        }
+        userResponse.roles( roleSetToStringSet( user.getRoles() ) );
 
         return userResponse.build();
     }
@@ -64,5 +62,18 @@ public class UserMapperImpl implements UserMapper {
         user.setFullName( request.getFullName() );
         user.setEmail( request.getEmail() );
         user.setPhoneNumber( request.getPhoneNumber() );
+    }
+
+    protected Set<String> roleSetToStringSet(Set<Role> set) {
+        if ( set == null ) {
+            return null;
+        }
+
+        Set<String> set1 = new LinkedHashSet<String>( Math.max( (int) ( set.size() / .75f ) + 1, 16 ) );
+        for ( Role role : set ) {
+            set1.add( role.name() );
+        }
+
+        return set1;
     }
 }

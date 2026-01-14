@@ -48,8 +48,8 @@ public class UserService {
     public void register(RegisterRequest request) throws MessagingException {
         // 1. Tạo user INACTIVE
         User user = new User();
-        Set<String> roles = new HashSet<>();
-        roles.add(Role.USER.name());
+        Set<Role> roles = new HashSet<>();
+        roles.add(Role.USER);
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setUsername(request.getUsername());
