@@ -60,7 +60,7 @@ public class UserController {
                 .build();
     }
 
-    @GetMapping("myInfo")
+    @GetMapping("/myInfo")
      ApiResponse<UserResponse> myInfo(){
         return ApiResponse.<UserResponse>builder()
                 .result(userService.getInfo())

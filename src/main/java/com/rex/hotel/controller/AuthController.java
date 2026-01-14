@@ -72,9 +72,10 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ApiResponse<Void> logout(@RequestBody LogoutRequest request) throws ParseException, JOSEException {
+    public ApiResponse<String> logout(@RequestBody LogoutRequest request) throws ParseException, JOSEException {
         authService.logout(request);
-        return ApiResponse.<Void>builder()
+        return ApiResponse.<String>builder()
+                .result("Log out thanh cong")
                 .build();
     }
 

@@ -7,7 +7,6 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.rex.hotel.dto.request.*;
 import com.rex.hotel.dto.response.AuthenticationResponse;
-import com.rex.hotel.dto.response.ExchangeTokenResponse;
 import com.rex.hotel.dto.response.IntrospectResponse;
 import com.rex.hotel.enums.AccountStatus;
 import com.rex.hotel.enums.AuthProvider;
@@ -15,13 +14,13 @@ import com.rex.hotel.enums.Role;
 import com.rex.hotel.exception.AppException;
 import com.rex.hotel.exception.ErrorCode;
 import com.rex.hotel.model.EmailVerificationToken;
-import com.rex.hotel.model.InvalidatedToken;
+import com.rex.hotel.model.RefreshToken;
 import com.rex.hotel.model.User;
 import com.rex.hotel.repository.EmailVerificationTokenRepository;
-import com.rex.hotel.repository.InvalidatedTokenRepository;
 import com.rex.hotel.repository.UserRepository;
 import com.rex.hotel.repository.httpclient.OutboundIdentityClient;
 import com.rex.hotel.repository.httpclient.OutboundUserClient;
+import com.rex.hotel.repository.RefreshTokenRepository;
 import com.rex.hotel.util.SecurityUtils;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -48,12 +47,12 @@ import java.util.*;
 public class AuthService {
 
      UserRepository userRepository;
-     InvalidatedTokenRepository invalidatedTokenRepository;
      EmailVerificationTokenRepository tokenRepository;
      SecurityUtils securityUtils;
      TokenBlacklistService tokenBlacklistService;
      OutboundIdentityClient outboundIdentityClient;
      OutboundUserClient outboundUserClient;
+     RefreshTokenRepository refreshTokenRepository;
 
 
     @NonFinal
@@ -175,6 +174,11 @@ public class AuthService {
 
         String jwtID = token.getJWTClaimsSet().getJWTID();
         Date expiryTime = token.getJWTClaimsSet().getExpirationTime();
+
+        var refreshToken = refreshTokenRepository.findByJti(jwtID).orElseThrow(() -> new AppException(ErrorCode.INVALID_TOKEN));
+        refreshToken.setIsRevoked(true);
+        refreshTokenRepository.save(refreshToken);
+
         long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
 
 
@@ -215,17 +219,25 @@ public class AuthService {
     }
 
     public AuthenticationResponse refreshToken(RefreshTokenRequest request) throws ParseException, JOSEException {
+        //validate Token
         var signedJWT = verifyToken(request.getRefreshToken());
+
+        var jwtID = signedJWT.getJWTClaimsSet().getJWTID();
+        long ttl = (signedJWT.getJWTClaimsSet().getExpirationTime().getTime() - System.currentTimeMillis()) / 1000;
+
         var user = userRepository.findByUsername(signedJWT.getJWTClaimsSet().getSubject())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+
         if(!"refresh".equals(signedJWT.getJWTClaimsSet().getStringClaim("type")))
             throw new AppException(ErrorCode.INVALID_TOKEN);
 
+        //Retrieve RefreshToken by Jti
+        RefreshToken oldToken = refreshTokenRepository.findByJti(jwtID)
+                .orElseThrow(() ->new AppException(ErrorCode.INVALID_TOKEN));
+        oldToken.setIsRevoked(true);
+        refreshTokenRepository.save(oldToken);
 
-        var jwtID = signedJWT.getJWTClaimsSet().getJWTID();
-        var expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
-
-        long ttl = (expiryTime.getTime() - System.currentTimeMillis()) / 1000;
+        //Add RefreshToken is revoked to Redis
         tokenBlacklistService.blacklist(jwtID, ttl);
 
         var token = generateAccessToken(user);
@@ -263,14 +275,15 @@ public class AuthService {
     }
 
     public String generateRefreshToken(User user) {
-        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
+        String jti = UUID.randomUUID().toString();
 
+        JWSHeader header = new JWSHeader(JWSAlgorithm.HS512);
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .subject(user.getUsername())
                 .issuer("danhthai")
                 .expirationTime(new Date(Instant.now().plus(10, ChronoUnit.DAYS).toEpochMilli()))
                 .issueTime(new Date())
-                .jwtID(UUID.randomUUID().toString())
+                .jwtID(jti)
                 .claim("type", "refresh")
                 .build();
 
@@ -278,6 +291,13 @@ public class AuthService {
 
         try {
             jwsObject.sign(new MACSigner(SECRET_KEY.getBytes(StandardCharsets.UTF_8)));
+            RefreshToken token = RefreshToken.builder()
+                    .jti(jti)
+                    .expiredAt(claims.getExpirationTime().toInstant())
+                    .isRevoked(false)
+                    .user(user)
+                    .build();
+            refreshTokenRepository.save(token);
             return jwsObject.serialize();
         } catch (JOSEException e) {
             throw new RuntimeException(e);
